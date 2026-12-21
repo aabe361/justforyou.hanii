@@ -1,0 +1,1078 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Moments &amp; Graphite — Offline Interactive Keepsake</title>
+  <style>
+    :root {
+      --bg: #f6f3ee;
+      --surface: #ffffff;
+      --surface-alt: #efeae2;
+      --text: #1c1917;
+      --muted: #68625c;
+      --accent: #b45309;
+      --accent-soft: rgba(180, 83, 9, 0.14);
+      --border: rgba(28, 25, 23, 0.12);
+      --shadow: 0 12px 32px rgba(28, 25, 23, 0.08);
+      --radius: 16px;
+      --glass: rgba(255, 255, 255, 0.82);
+      --focus: 0 0 0 3px rgba(180, 83, 9, 0.35);
+    }
+
+    body[data-theme="golden"] {
+      --bg: #fbf5e6;
+      --surface: #fffdf7;
+      --surface-alt: #f3e7c9;
+      --text: #291d0c;
+      --muted: #755b33;
+      --accent: #d97706;
+      --accent-soft: rgba(217, 119, 6, 0.16);
+      --border: rgba(41, 29, 12, 0.14);
+      --glass: rgba(255, 253, 247, 0.86);
+    }
+
+    body[data-theme="twilight"] {
+      --bg: #12151f;
+      --surface: #1b2030;
+      --surface-alt: #252c40;
+      --text: #eef1f8;
+      --muted: #a1a9bd;
+      --accent: #f59e0b;
+      --accent-soft: rgba(245, 158, 11, 0.18);
+      --border: rgba(238, 241, 248, 0.14);
+      --shadow: 0 14px 36px rgba(0, 0, 0, 0.38);
+      --glass: rgba(27, 32, 48, 0.85);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.55;
+      transition: background 0.35s ease, color 0.35s ease;
+      overflow-x: hidden;
+    }
+
+    :focus-visible {
+      outline: none;
+      box-shadow: var(--focus);
+    }
+
+    /* Bubbles */
+    .bubbles {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      overflow: hidden;
+    }
+
+    .bubble {
+      position: absolute;
+      bottom: -80px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      border: 1px solid var(--border);
+      opacity: 0;
+      animation: riseUp var(--dur, 12s) linear var(--delay, 0s) infinite;
+      will-change: transform, opacity;
+    }
+
+    @keyframes riseUp {
+      0%   { transform: translateY(0) translateX(0) scale(0.85); opacity: 0; }
+      12%  { opacity: 0.7; }
+      50%  { transform: translateY(-52vh) translateX(var(--drift, 18px)) scale(1); opacity: 0.45; }
+      88%  { opacity: 0.25; }
+      100% { transform: translateY(-112vh) translateX(calc(var(--drift, 18px) * -0.5)) scale(1.08); opacity: 0; }
+    }
+
+    /* Header */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px clamp(16px, 4vw, 40px);
+      background: var(--glass);
+      border-bottom: 1px solid var(--border);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .pill, .btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      border-radius: 999px;
+      padding: 7px 13px;
+      font-size: 0.875rem;
+      cursor: pointer;
+      transition: transform 0.15s ease, background 0.2s ease, border-color 0.2s ease;
+    }
+
+    .pill:hover, .btn:hover { transform: translateY(-1px); border-color: var(--accent); }
+    .pill[aria-pressed="true"], .btn.primary {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+
+    .tracker {
+      font-variant-numeric: tabular-nums;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      font-size: 0.875rem;
+    }
+
+    /* Main Layout */
+    main {
+      position: relative;
+      z-index: 1;
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 32px clamp(16px, 4vw, 40px) 80px;
+      display: grid;
+      gap: 48px;
+    }
+
+    .hero {
+      display: grid;
+      gap: 20px;
+      text-align: center;
+    }
+
+    .hero h1 {
+      margin: 0;
+      font-size: clamp(2rem, 4.5vw, 3.25rem);
+      line-height: 1.1;
+      letter-spacing: -0.025em;
+    }
+
+    .hero p {
+      margin: 0 auto;
+      max-width: 60ch;
+      color: var(--muted);
+    }
+
+    /* Comparison Slider */
+    .compare-wrap {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      max-height: 520px;
+      border-radius: var(--radius);
+      overflow: hidden;
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow);
+      background: var(--surface-alt);
+      user-select: none;
+      touch-action: none;
+    }
+
+    .compare-layer {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .compare-overlay {
+      position: absolute;
+      inset: 0;
+      clip-path: inset(0 calc(100% - var(--pos, 50%)) 0 0);
+    }
+
+    .compare-divider {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: var(--pos, 50%);
+      width: 3px;
+      background: #fff;
+      box-shadow: 0 0 12px rgba(0, 0, 0, 0.45);
+      transform: translateX(-50%);
+      pointer-events: none;
+    }
+
+    .compare-knob {
+      position: absolute;
+      top: 50%;
+      left: var(--pos, 50%);
+      transform: translate(-50%, -50%);
+      width: 42px;
+      height: 42px;
+      border-radius: 50%;
+      background: var(--surface);
+      color: var(--text);
+      border: 2px solid #fff;
+      box-shadow: var(--shadow);
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      pointer-events: none;
+    }
+
+    .compare-range {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      opacity: 0;
+      cursor: ew-resize;
+      margin: 0;
+    }
+
+    /* Sections */
+    section h2 {
+      margin: 0 0 16px;
+      font-size: 1.5rem;
+      letter-spacing: -0.015em;
+    }
+
+    /* Polaroid Gallery */
+    .polaroid-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 20px;
+    }
+
+    .polaroid {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 12px 18px;
+      box-shadow: var(--shadow);
+      cursor: pointer;
+      transition: transform 0.2s ease;
+      text-align: left;
+    }
+
+    .polaroid:hover { transform: translateY(-4px) rotate(-0.6deg); }
+
+    .polaroid img {
+      width: 100%;
+      aspect-ratio: 4 / 3;
+      object-fit: cover;
+      border-radius: 8px;
+      display: block;
+    }
+
+    .filter-sepia { filter: sepia(0.55) contrast(1.05); }
+    .filter-graphite { filter: grayscale(1) contrast(1.22) brightness(0.96); }
+    .filter-warm { filter: saturate(1.25) sepia(0.18); }
+    .filter-cool { filter: hue-rotate(15deg) contrast(1.06); }
+
+    .polaroid figcaption {
+      margin-top: 10px;
+      font-size: 0.92rem;
+      font-weight: 500;
+      color: var(--muted);
+    }
+
+    /* Surprises / Tickets */
+    .cards-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 16px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+      box-shadow: var(--shadow);
+      display: grid;
+      gap: 10px;
+      align-content: start;
+    }
+
+    .card.unlocked { border-color: var(--accent); }
+    .card.redeemed { background: var(--surface-alt); }
+    .card-meta { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--accent); font-weight: 700; }
+    .card h3 { margin: 0; font-size: 1.1rem; }
+    .card p { margin: 0; color: var(--muted); font-size: 0.95rem; }
+    .card-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+
+    .bonus-card {
+      margin-top: 18px;
+      background: var(--surface-alt);
+      border: 1px dashed var(--accent);
+      border-radius: var(--radius);
+      padding: 22px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    /* Dispatches / Notes */
+    .notes-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 16px;
+    }
+
+    .note-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      box-shadow: var(--shadow);
+      display: grid;
+      gap: 8px;
+      align-content: start;
+    }
+
+    .note-tag {
+      font-size: 0.78rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--accent);
+      font-weight: 700;
+    }
+
+    /* Pose Showdown */
+    .showdown-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 16px;
+    }
+
+    .vote-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      display: grid;
+      gap: 12px;
+      box-shadow: var(--shadow);
+    }
+
+    .vote-bar {
+      height: 8px;
+      border-radius: 999px;
+      background: var(--surface-alt);
+      overflow: hidden;
+    }
+
+    .vote-bar > span {
+      display: block;
+      height: 100%;
+      width: 0%;
+      background: var(--accent);
+      transition: width 0.35s ease;
+    }
+
+    /* Modal / Lightbox */
+    dialog {
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--surface);
+      color: var(--text);
+      padding: 0;
+      max-width: min(680px, 92vw);
+      width: 100%;
+      box-shadow: var(--shadow);
+    }
+
+    dialog::backdrop {
+      background: rgba(0, 0, 0, 0.6);
+      backdrop-filter: blur(4px);
+    }
+
+    .dialog-body {
+      padding: 22px;
+      display: grid;
+      gap: 14px;
+    }
+
+    .dialog-body img {
+      width: 100%;
+      max-height: 60vh;
+      object-fit: contain;
+      border-radius: 10px;
+      background: var(--surface-alt);
+    }
+
+    .dialog-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      bottom: 22px;
+      left: 50%;
+      transform: translate(-50%, 24px);
+      background: var(--text);
+      color: var(--bg);
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-size: 0.9rem;
+      opacity: 0;
+      pointer-events: none;
+      z-index: 60;
+      transition: opacity 0.25s ease, transform 0.25s ease;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
+
+    /* Confetti */
+    #confetti {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 50;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+    }
+  </style>
+</head>
+<body data-theme="default">
+  <div class="bubbles" id="bubbles" aria-hidden="true"></div>
+  <canvas id="confetti" aria-hidden="true"></canvas>
+
+  <header class="topbar">
+    <div class="brand">
+      <span>Moments &amp; Graphite</span>
+    </div>
+
+    <div class="controls" role="group" aria-label="Theme and keepsake controls">
+      <button class="pill" type="button" data-theme-btn="default" aria-pressed="true">Paper</button>
+      <button class="pill" type="button" data-theme-btn="golden" aria-pressed="false">Golden</button>
+      <button class="pill" type="button" data-theme-btn="twilight" aria-pressed="false">Twilight</button>
+      <button class="btn" type="button" id="soundToggle" aria-pressed="true">Sound: On</button>
+      <span class="tracker" id="progressTracker" aria-live="polite">0 / 6</span>
+      <button class="btn" type="button" id="resetProgress">Reset</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <h1>Sketch vs. Moment</h1>
+      <p>Drag across the frame to compare the graphite study with the photograph, unlock and redeem all six Ethiopian-rooted keepsake tickets for KDE, and cast your vote below.</p>
+
+      <div class="compare-wrap" id="compareWrap" style="--pos: 50%;">
+        <img class="compare-layer" id="photoLayer" alt="Captured moment photograph" />
+        <div class="compare-overlay" id="sketchOverlay">
+          <img class="compare-layer" id="sketchLayer" alt="Graphite pencil study" />
+        </div>
+        <div class="compare-divider" aria-hidden="true"></div>
+        <div class="compare-knob" aria-hidden="true">↔</div>
+        <input
+          class="compare-range"
+          id="compareRange"
+          type="range"
+          min="0"
+          max="100"
+          value="50"
+          aria-label="Compare graphite sketch and photograph"
+        />
+      </div>
+    </section>
+
+    <section aria-labelledby="galleryHeading">
+      <h2 id="galleryHeading">Polaroid Gallery</h2>
+      <div class="polaroid-grid" id="polaroidGrid"></div>
+    </section>
+
+    <section aria-labelledby="surprisesHeading">
+      <h2 id="surprisesHeading">Six Keepsake Tickets (For KDE)</h2>
+      <div class="cards-grid" id="surprisesGrid"></div>
+
+      <div class="bonus-card" id="bonusCard" aria-live="polite">
+        <div>
+          <div class="card-meta">Bonus Keepsake · Root Access</div>
+          <h3 id="bonusTitle">Locked — Open all 6 tickets</h3>
+          <p id="bonusText">Every unlocked and redeemed ticket saves offline in your browser.</p>
+        </div>
+        <button class="btn primary" type="button" id="bonusBtn" disabled>Open Bonus</button>
+      </div>
+    </section>
+
+    <section aria-labelledby="notesHeading">
+      <h2 id="notesHeading">Dispatches for KDE</h2>
+      <div class="notes-grid" id="notesGrid"></div>
+    </section>
+
+    <section aria-labelledby="showdownHeading">
+      <h2 id="showdownHeading">Pose Showdown</h2>
+      <div class="showdown-grid" id="showdownGrid"></div>
+    </section>
+  </main>
+
+  <dialog id="lightbox" aria-labelledby="dialogTitle">
+    <div class="dialog-body">
+      <div class="dialog-head">
+        <h3 id="dialogTitle" style="margin:0;">Keepsake</h3>
+        <button class="btn" type="button" id="closeDialog">Close</button>
+      </div>
+      <img id="dialogImg" alt="" hidden />
+      <p id="dialogText" style="margin:0; color:var(--muted);"></p>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    (() => {
+      const STORAGE_KEY = "moments_graphite_state_v2";
+
+      const makeSvgDataUri = (label, bg, fg, stroke) => {
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500" viewBox="0 0 800 500">
+          <rect width="800" height="500" fill="${bg}"/>
+          <circle cx="630" cy="140" r="95" fill="${stroke}" opacity="0.16"/>
+          <path d="M90 390 Q260 210 430 330 T740 270" fill="none" stroke="${stroke}" stroke-width="5" stroke-linecap="round" opacity="0.75"/>
+          <text x="56" y="445" font-family="system-ui, sans-serif" font-size="30" font-weight="600" fill="${fg}">${label}</text>
+        </svg>`;
+        return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+      };
+
+      const HERO_PHOTO = makeSvgDataUri("Moment — Warm Light", "#3b2f2f", "#fff7ed", "#f59e0b");
+      const HERO_SKETCH = makeSvgDataUri("Graphite Study — 7H to 4B", "#e7e5e4", "#1c1917", "#44403c");
+
+      const POLAROIDS = [
+        { title: "Afternoon Shade", filter: "filter-sepia", note: "Value study before the final pass.", src: makeSvgDataUri("Afternoon Shade", "#d6cfc2", "#292524", "#78716c") },
+        { title: "Raw Graphite", filter: "filter-graphite", note: "Pure tonal contrast with zero color.", src: makeSvgDataUri("Raw Graphite", "#d4d4d8", "#18181b", "#3f3f46") },
+        { title: "Late Sun", filter: "filter-warm", note: "Golden rim light along the edges.", src: makeSvgDataUri("Late Sun", "#fde68a", "#451a03", "#d97706") },
+        { title: "Quiet Evening", filter: "filter-cool", note: "Last check before packing up.", src: makeSvgDataUri("Quiet Evening", "#cbd5e1", "#0f172a", "#475569") }
+      ];
+
+      const SURPRISES = [
+        {
+          id: 1,
+          tag: "Ticket #01",
+          title: "The Buna Pass",
+          body: "Redeemable for a full coffee ceremony on the house—Abol, Tonah, and Baraka with roasted barley Kolo. Zero rushing the smoke."
+        },
+        {
+          id: 2,
+          tag: "Ticket #02",
+          title: "Library Co-Op",
+          body: "Reserved quiet study block plus one shared sheet of clean formula summaries. Strictly respectful focus mode; whisper-level jokes only."
+        },
+        {
+          id: 3,
+          tag: "Ticket #03",
+          title: "One Free Gambit",
+          body: "You choose the tactic—fork, pin, discovered check, or wild sacrifice—and I play it with honor. No complaining if mate comes early."
+        },
+        {
+          id: 4,
+          tag: "Ticket #04",
+          title: "Zero-Onion Kitchen",
+          body: "One homemade meal cooked to your preference—Misr, avocado-egg Firfir, or Injera night—with strictly zero onion fumes anywhere near the pan."
+        },
+        {
+          id: 5,
+          tag: "Ticket #05",
+          title: "Asella & Bekoji Lore",
+          body: "One honest story exchange from home—real memories, zero exaggeration, and at least one genuinely terrible pun."
+        },
+        {
+          id: 6,
+          tag: "Ticket #06",
+          title: "Sketchbook & Cursive",
+          body: "A peek at preliminary value studies and one short handwritten note in Palmer cursive—no pressure, just craft."
+        }
+      ];
+
+      const DISPATCHES = [
+        {
+          tag: "Buna Protocol",
+          text: "System check: caffeine levels critically low. Requesting permission to initiate a two-cup Buna ceremony—first cup Abol, second cup Tonah, zero bugs allowed."
+        },
+        {
+          tag: "Library & Math",
+          text: "I calculated the probability of focusing on calculus without glancing at you across the table. Turns out it approaches zero—practically, not theoretically."
+        },
+        {
+          tag: "Patch Notes",
+          text: "Fixed a minor issue where I was overthinking my next move on Lichess. Added a new feature: saving you the best seat in the library and respecting your study zone."
+        },
+        {
+          tag: "Soft & Offline",
+          text: "No dramatic plots, no cheesy speeches—just two people, good Injera, a shared notebook, and me genuinely glad our timelines intersected."
+        }
+      ];
+
+      const SHOWDOWN = [
+        { id: "poseA", label: "Pose A — Side Profile", desc: "Clean jawline silhouette and quiet gaze." },
+        { id: "poseB", label: "Pose B — Three-Quarter Turn", desc: "Stronger depth, cheek planes, and motion." }
+      ];
+
+      const defaultState = () => ({
+        theme: "default",
+        sound: true,
+        unlocked: [],
+        redeemed: [],
+        bonusUnlocked: false,
+        votes: { poseA: 1, poseB: 1 }
+      });
+
+      function loadState() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) return defaultState();
+          const parsed = JSON.parse(raw);
+          const validIds = id => SURPRISES.some(s => s.id === id);
+          return {
+            ...defaultState(),
+            ...parsed,
+            unlocked: Array.isArray(parsed.unlocked) ? parsed.unlocked.filter(validIds) : [],
+            redeemed: Array.isArray(parsed.redeemed) ? parsed.redeemed.filter(validIds) : [],
+            votes: {
+              poseA: Number(parsed?.votes?.poseA) || 0,
+              poseB: Number(parsed?.votes?.poseB) || 0
+            }
+          };
+        } catch {
+          return defaultState();
+        }
+      }
+
+      const state = loadState();
+
+      function saveState() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        } catch {
+          // Ignore storage quota / private mode errors
+        }
+      }
+
+      let audioCtx = null;
+      function playChime(freq = 587.33, duration = 0.14) {
+        if (!state.sound) return;
+        try {
+          audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+          if (audioCtx.state === "suspended") audioCtx.resume();
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = "triangle";
+          osc.frequency.value = freq;
+          gain.gain.setValueAtTime(0.001, audioCtx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.06, audioCtx.currentTime + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + duration);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start();
+          osc.stop(audioCtx.currentTime + duration + 0.02);
+        } catch {
+          // Audio blocked or unavailable
+        }
+      }
+
+      let toastTimer = null;
+      const toastEl = document.getElementById("toast");
+      function showToast(msg) {
+        toastEl.textContent = msg;
+        toastEl.classList.add("show");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toastEl.classList.remove("show"), 2300);
+      }
+
+      const confettiCanvas = document.getElementById("confetti");
+      const confettiCtx = confettiCanvas.getContext("2d");
+      let particles = [];
+      let rafId = null;
+
+      function resizeCanvas() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        confettiCanvas.width = Math.floor(window.innerWidth * dpr);
+        confettiCanvas.height = Math.floor(window.innerHeight * dpr);
+        confettiCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+      window.addEventListener("resize", resizeCanvas);
+      resizeCanvas();
+
+      function launchConfetti() {
+        const colors = ["#f59e0b", "#d97706", "#fef3c7", "#78716c", "#292524"];
+        particles = Array.from({ length: 85 }, () => ({
+          x: Math.random() * window.innerWidth,
+          y: -20 - Math.random() * 140,
+          w: 6 + Math.random() * 6,
+          h: 4 + Math.random() * 5,
+          vx: (Math.random() - 0.5) * 3.2,
+          vy: 2.2 + Math.random() * 3.8,
+          rot: Math.random() * Math.PI * 2,
+          vr: (Math.random() - 0.5) * 0.18,
+          color: colors[Math.floor(Math.random() * colors.length)],
+          life: 1
+        }));
+
+        if (rafId) cancelAnimationFrame(rafId);
+        const tick = () => {
+          confettiCtx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+          particles.forEach(p => {
+            p.x += p.vx;
+            p.y += p.vy;
+            p.rot += p.vr;
+            p.life -= 0.007;
+            confettiCtx.save();
+            confettiCtx.translate(p.x, p.y);
+            confettiCtx.rotate(p.rot);
+            confettiCtx.globalAlpha = Math.max(0, p.life);
+            confettiCtx.fillStyle = p.color;
+            confettiCtx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+            confettiCtx.restore();
+          });
+          particles = particles.filter(p => p.life > 0 && p.y < window.innerHeight + 30);
+          if (particles.length) {
+            rafId = requestAnimationFrame(tick);
+          } else {
+            confettiCtx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+            rafId = null;
+          }
+        };
+        tick();
+      }
+
+      const bubblesEl = document.getElementById("bubbles");
+      for (let i = 0; i < 10; i++) {
+        const b = document.createElement("span");
+        b.className = "bubble";
+        const size = 18 + Math.round(Math.random() * 44);
+        b.style.width = `${size}px`;
+        b.style.height = `${size}px`;
+        b.style.left = `${Math.round(Math.random() * 96)}%`;
+        b.style.setProperty("--dur", `${10 + Math.round(Math.random() * 10)}s`);
+        b.style.setProperty("--delay", `${-Math.round(Math.random() * 12)}s`);
+        b.style.setProperty("--drift", `${(Math.random() > 0.5 ? 1 : -1) * (12 + Math.round(Math.random() * 24))}px`);
+        bubblesEl.appendChild(b);
+      }
+
+      const photoLayer = document.getElementById("photoLayer");
+      const sketchLayer = document.getElementById("sketchLayer");
+      const compareWrap = document.getElementById("compareWrap");
+      const compareRange = document.getElementById("compareRange");
+      photoLayer.src = HERO_PHOTO;
+      sketchLayer.src = HERO_SKETCH;
+
+      function setComparePos(val) {
+        const clamped = Math.max(0, Math.min(100, Number(val)));
+        compareWrap.style.setProperty("--pos", `${clamped}%`);
+        compareRange.value = String(clamped);
+      }
+      compareRange.addEventListener("input", e => setComparePos(e.target.value));
+
+      const dialog = document.getElementById("lightbox");
+      const dialogTitle = document.getElementById("dialogTitle");
+      const dialogImg = document.getElementById("dialogImg");
+      const dialogText = document.getElementById("dialogText");
+      const closeDialog = document.getElementById("closeDialog");
+
+      function openModal({ title, text, src = "", alt = "" }) {
+        dialogTitle.textContent = title;
+        dialogText.textContent = text;
+        if (src) {
+          dialogImg.src = src;
+          dialogImg.alt = alt || title;
+          dialogImg.hidden = false;
+        } else {
+          dialogImg.removeAttribute("src");
+          dialogImg.hidden = true;
+        }
+        if (typeof dialog.showModal === "function") {
+          dialog.showModal();
+        } else {
+          showToast(`${title}: ${text}`);
+        }
+      }
+      closeDialog.addEventListener("click", () => dialog.close());
+      dialog.addEventListener("click", e => {
+        if (e.target === dialog) dialog.close();
+      });
+
+      const polaroidGrid = document.getElementById("polaroidGrid");
+      POLAROIDS.forEach(item => {
+        const fig = document.createElement("figure");
+        fig.className = "polaroid";
+        fig.tabIndex = 0;
+        fig.setAttribute("role", "button");
+        fig.setAttribute("aria-label", `Inspect ${item.title}`);
+
+        const img = document.createElement("img");
+        img.src = item.src;
+        img.alt = item.title;
+        img.className = item.filter;
+
+        const cap = document.createElement("figcaption");
+        cap.textContent = item.title;
+
+        fig.append(img, cap);
+        const open = () => openModal({ title: item.title, text: item.note, src: item.src, alt: item.title });
+        fig.addEventListener("click", open);
+        fig.addEventListener("keydown", e => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            open();
+          }
+        });
+        polaroidGrid.appendChild(fig);
+      });
+
+      const surprisesGrid = document.getElementById("surprisesGrid");
+      const progressTracker = document.getElementById("progressTracker");
+      const bonusCard = document.getElementById("bonusCard");
+      const bonusTitle = document.getElementById("bonusTitle");
+      const bonusText = document.getElementById("bonusText");
+      const bonusBtn = document.getElementById("bonusBtn");
+
+      function renderSurprises() {
+        surprisesGrid.innerHTML = "";
+        SURPRISES.forEach(card => {
+          const isUnlocked = state.unlocked.includes(card.id);
+          const isRedeemed = state.redeemed.includes(card.id);
+
+          const el = document.createElement("article");
+          el.className = `card${isUnlocked ? " unlocked" : ""}${isRedeemed ? " redeemed" : ""}`;
+
+          const statusLabel = isRedeemed ? "Redeemed" : (isUnlocked ? "Unlocked" : "Sealed");
+          const meta = document.createElement("div");
+          meta.className = "card-meta";
+          meta.textContent = `${card.tag} · ${statusLabel}`;
+
+          const h3 = document.createElement("h3");
+          h3.textContent = card.title;
+
+          const p = document.createElement("p");
+          p.textContent = isUnlocked ? card.body : "Tap Unlock to read this keepsake ticket.";
+
+          const actions = document.createElement("div");
+          actions.className = "card-actions";
+
+          const openBtn = document.createElement("button");
+          openBtn.type = "button";
+          openBtn.className = `btn${isUnlocked ? "" : " primary"}`;
+          openBtn.textContent = isUnlocked ? "Read Ticket" : "Unlock";
+          openBtn.addEventListener("click", () => {
+            const wasNew = !state.unlocked.includes(card.id);
+            if (wasNew) {
+              state.unlocked.push(card.id);
+              saveState();
+              playChime(659.25);
+              showToast(`Unlocked ${card.tag}`);
+            }
+            renderSurprises();
+            openModal({ title: `${card.tag} — ${card.title}`, text: card.body });
+          });
+
+          const redeemBtn = document.createElement("button");
+          redeemBtn.type = "button";
+          redeemBtn.className = "btn";
+          redeemBtn.textContent = isRedeemed ? "Stamped ✓" : "Redeem Ticket";
+          redeemBtn.setAttribute("aria-pressed", String(isRedeemed));
+          redeemBtn.addEventListener("click", () => {
+            if (!state.unlocked.includes(card.id)) {
+              state.unlocked.push(card.id);
+            }
+            if (state.redeemed.includes(card.id)) {
+              state.redeemed = state.redeemed.filter(id => id !== card.id);
+              showToast(`Unstamped ${card.tag}`);
+            } else {
+              state.redeemed.push(card.id);
+              playChime(783.99, 0.16);
+              showToast(`Redeemed ${card.tag}`);
+            }
+            saveState();
+            renderSurprises();
+          });
+
+          actions.append(openBtn, redeemBtn);
+          el.append(meta, h3, p, actions);
+          surprisesGrid.appendChild(el);
+        });
+
+        const count = state.unlocked.length;
+        const redeemedCount = state.redeemed.length;
+        progressTracker.textContent = `${count} / ${SURPRISES.length} · ${redeemedCount} redeemed`;
+
+        const allDone = count === SURPRISES.length;
+        if (allDone && !state.bonusUnlocked) {
+          state.bonusUnlocked = true;
+          saveState();
+          launchConfetti();
+          playChime(880, 0.25);
+          showToast("Bonus root access unlocked!");
+        }
+
+        bonusBtn.disabled = !allDone;
+        bonusCard.classList.toggle("unlocked", allDone);
+        bonusTitle.textContent = allDone ? "Root Access Ready — Final Keepsake" : `Locked — ${count} of ${SURPRISES.length} opened`;
+        bonusText.textContent = allDone
+          ? `${redeemedCount} of ${SURPRISES.length} tickets redeemed. Expires never; mutual consent always.`
+          : "Open all six tickets above to unlock the final entry.";
+      }
+
+      bonusBtn.addEventListener("click", () => {
+        if (state.unlocked.length < SURPRISES.length) return;
+        launchConfetti();
+        openModal({
+          title: "Bonus Keepsake — Root Access",
+          text: "One unscheduled walk, sketchbook peek, or handwritten cursive note. Expires never; sudo granted only with mutual consent."
+        });
+      });
+
+      const notesGrid = document.getElementById("notesGrid");
+      DISPATCHES.forEach(note => {
+        const card = document.createElement("article");
+        card.className = "note-card";
+
+        const tag = document.createElement("div");
+        tag.className = "note-tag";
+        tag.textContent = note.tag;
+
+        const text = document.createElement("p");
+        text.style.margin = "0";
+        text.textContent = note.text;
+
+        card.append(tag, text);
+        notesGrid.appendChild(card);
+      });
+
+      const showdownGrid = document.getElementById("showdownGrid");
+      function renderShowdown() {
+        showdownGrid.innerHTML = "";
+        const total = Math.max(1, (state.votes.poseA || 0) + (state.votes.poseB || 0));
+
+        SHOWDOWN.forEach(item => {
+          const votes = state.votes[item.id] || 0;
+          const pct = Math.round((votes / total) * 100);
+
+          const card = document.createElement("article");
+          card.className = "vote-card";
+
+          const title = document.createElement("h3");
+          title.style.margin = "0";
+          title.textContent = item.label;
+
+          const desc = document.createElement("p");
+          desc.style.margin = "0";
+          desc.style.color = "var(--muted)";
+          desc.textContent = item.desc;
+
+          const bar = document.createElement("div");
+          bar.className = "vote-bar";
+          const fill = document.createElement("span");
+          fill.style.width = `${pct}%`;
+          bar.appendChild(fill);
+
+          const row = document.createElement("div");
+          row.style.display = "flex";
+          row.style.justifyContent = "space-between";
+          row.style.alignItems = "center";
+
+          const stat = document.createElement("span");
+          stat.style.fontSize = "0.88rem";
+          stat.style.color = "var(--muted)";
+          stat.textContent = `${votes} votes (${pct}%)`;
+
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "btn";
+          btn.textContent = "Vote";
+          btn.addEventListener("click", () => {
+            state.votes[item.id] = (state.votes[item.id] || 0) + 1;
+            saveState();
+            playChime(523.25);
+            showToast(`Voted for ${item.label}`);
+            renderShowdown();
+          });
+
+          row.append(stat, btn);
+          card.append(title, desc, bar, row);
+          showdownGrid.appendChild(card);
+        });
+      }
+
+      const themeButtons = document.querySelectorAll("[data-theme-btn]");
+      const soundToggle = document.getElementById("soundToggle");
+
+      function applyTheme(theme) {
+        state.theme = theme;
+        document.body.dataset.theme = theme;
+        themeButtons.forEach(btn => {
+          btn.setAttribute("aria-pressed", String(btn.dataset.themeBtn === theme));
+        });
+        saveState();
+      }
+
+      themeButtons.forEach(btn => {
+        btn.addEventListener("click", () => applyTheme(btn.dataset.themeBtn));
+      });
+
+      function applySound() {
+        soundToggle.setAttribute("aria-pressed", String(state.sound));
+        soundToggle.textContent = `Sound: ${state.sound ? "On" : "Off"}`;
+        saveState();
+      }
+
+      soundToggle.addEventListener("click", () => {
+        state.sound = !state.sound;
+        applySound();
+        if (state.sound) playChime(587.33);
+      });
+
+      document.getElementById("resetProgress").addEventListener("click", () => {
+        const fresh = defaultState();
+        state.unlocked = fresh.unlocked;
+        state.redeemed = fresh.redeemed;
+        state.bonusUnlocked = fresh.bonusUnlocked;
+        state.votes = fresh.votes;
+        saveState();
+        renderSurprises();
+        renderShowdown();
+        showToast("Progress reset");
+      });
+
+      applyTheme(state.theme);
+      applySound();
+      renderSurprises();
+      renderShowdown();
+    })();
+  </script>
+</body>
+</html>
